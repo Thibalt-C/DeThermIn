@@ -1,5 +1,3 @@
-import requests
-import time
 import os
 import pandas as pd
 import datetime
@@ -106,6 +104,14 @@ for coord, file in zip(coords, files):
         & (df["DATE"] <= timestamps[-1])
     ].reset_index(drop=True)
 
+    LST_dynamic = dc.data.SR_LST_dynamic.interp(time=sample["DATE"], method="linear").rio.reproject("EPSG:4326").sel(x=lon, y=lat, method="nearest")
+    LST_static = dc.data.SR_LST_static.interp(time=sample["DATE"], method="linear").rio.reproject("EPSG:4326").sel(x=lon, y=lat, method="nearest")
+    LST_70m = dc.data.fine_LST.interp(time=sample["DATE"], method="linear").rio.reproject("EPSG:4326").sel(x=lon, y=lat, method="nearest")
+    LST_valid = sample["TCHAUSSEE"].to_numpy()
+    residuals_dynamic = LST_dynamic.values - LST_valid
+    residuals_static = LST_static.values - LST_valid
+    residuals_70m = LST_70m.values - LST_valid
+
 
     fig = plt.figure(figsize=(17, 7))
     gs = gridspec.GridSpec(5,8, fig, height_ratios=[0.9, 0.1, 0.5, 0.5, 0.05])
@@ -141,15 +147,25 @@ for coord, file in zip(coords, files):
 
     axes[0].scatter(sample["DATE"], sample["TCHAUSSEE"], marker="+",
                     c="k", label="station's measured \nground temperature")
-    dc.data.SR_LST_static.rio.reproject("EPSG:4326").sel(x=lon, y=lat, method="nearest").plot(ax=axes[0], x="time", c="r", ls="--",
+    dc.data.SR_LST_static.rio.reproject("EPSG:4326").sel(x=lon, y=lat, method="nearest").plot(ax=axes[0], x="time", c="b", ls="--",
                                                                                        label="LST @1m, set B")
     dc.data.SR_LST_dynamic.rio.reproject("EPSG:4326").sel(x=lon, y=lat, method="nearest").plot(ax=axes[0], x="time", c="r",
                                                                                        label="LST @1m, set C")
-    dc.data.fine_LST.rio.reproject("EPSG:4326").sel(x=lon, y=lat, method="nearest").plot(ax=axes[0], x="time", c="g",
+    dc.data.fine_LST.rio.reproject("EPSG:4326").sel(x=lon, y=lat, method="nearest").plot(ax=axes[0], x="time", c="g", ls=":",
                                                                                          label="LST @70m")
 
-    axes[0].set_xticks(pd.to_datetime(dc.data.time.values[::3]))
-    axes[0].set_xticklabels(pd.to_datetime(dc.data.time.values[::3]).strftime("%H:%M"))
+    for t in range(len(residuals_dynamic)//3):
+        txt1 = axes[0].text(sample["DATE"][t*3+2], sample["TCHAUSSEE"][t*3+2]+7, f"{residuals_static[t*3+2]:.2f}°C", c="b", ha="center", va="bottom", fontsize=10)
+        txt2 = axes[0].text(sample["DATE"][t*3+2], sample["TCHAUSSEE"][t*3+2]+4, f"{residuals_dynamic[t*3+2]:.2f}°C", c="r", ha="center", va="bottom", fontsize=10)
+        txt3 = axes[0].text(sample["DATE"][t*3+2], sample["TCHAUSSEE"][t*3+2]+1, f"{residuals_70m[t*3+2]:.2f}°C", c="g", ha="center", va="bottom", fontsize=10)
+        for txt in [txt1, txt2, txt3]:
+            txt.set_path_effects([
+                path_effects.Stroke(linewidth=2, foreground="white"),
+                path_effects.Normal()
+            ])
+
+    axes[0].set_xticks(pd.to_datetime(dc.data.time.values[::3]) - datetime.timedelta(hours=0.5))
+    axes[0].set_xticklabels((pd.to_datetime(dc.data.time.values[::3]) - datetime.timedelta(hours=0.5)).strftime("%H:%M"))
     axes[0].set_xlabel("")
     axes[0].set_ylabel("Land Surface Temperature [°C]")
     axes[0].set_title(f"{pd.to_datetime(dc.data.time.values[0]).strftime('%Y-%m-%d')}, station {name} ({lat:.3f}°N, {lon:.3f}°E)")
